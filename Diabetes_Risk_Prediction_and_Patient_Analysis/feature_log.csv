@@ -1,0 +1,7 @@
+Feature,Source,Hypothesis,CV PR-AUC,Gain vs baseline,CV std,Verdict
+glucose_bmi_ratio,Ratio,Glucose relative to BMI may add combined metabolic signal.,0.762529869137749,0.00011740355131595326,0.055488021592025816,inconclusive
+age_glucose_interaction,Interaction,Glucose association may vary by age.,0.7608806267951648,-0.0015318387912682807,0.061475840104167144,discarded
+age_bmi_interaction,Interaction,BMI may carry different signal across age.,0.7627179916591963,0.0003055260727632403,0.0528131646128324,inconclusive
+glucose_age_ratio,Ratio,Glucose per year of age may add scale-adjusted signal.,0.760053747079336,-0.002358718507097013,0.05546418013662243,discarded
+pregnancy_glucose_interaction,Interaction,Pregnancy count may modify glucose association.,0.7607484369989217,-0.001664028587511357,0.05675612136135343,discarded
+metabolic_risk_count,Domain knowledge,"Count of glucose, BMI and age flags may summarise combined risk.",0.7564345613873786,-0.005977904199054418,0.05713161265862046,discarded

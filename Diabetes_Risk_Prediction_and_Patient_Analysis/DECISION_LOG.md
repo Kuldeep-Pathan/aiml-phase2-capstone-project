@@ -1,17 +1,31 @@
-# Decision Log — Diabetes Risk Prediction and Patient Analysis
+# Decision Log — Pima Indians Diabetes Project
 
-Every major modeling, scoping, and operational choice made across Days 1–5, including what was traded off (`WHAT I GAVE UP`).
+## Decision 1 — Metric, target and split
+- **Decision:** retain PR-AUC target 0.4500 and use stratified 60% train / 20% validation / 20% final test.
+- **Reason:** positive class is 268/768 (34.9%); PR-AUC measures ranking of the smaller positive class.
+- **Alternative rejected:** accuracy as the only metric, because it can hide weak positive-class retrieval.
+- **Trade-off:** smaller training set increases variance, but a final holdout remains outside model selection.
 
-| DATE | DECISION | WHY | WHAT I GAVE UP |
-| :--- | :--- | :--- | :--- |
-| **Day 1** | **Dataset selection: 2015 CDC BRFSS (`diabetes_binary_health_indicators.csv`, 253,680 rows)** | Real public-health survey data with clear clinical target (`Diabetes_binary`), zero missing values, and 35,346 positive cases for reliable stratified validation. | Self-reported telephone survey lacks fasting plasma glucose / HbA1c lab biomarkers, imposing an upper accuracy ceiling and recall/selection biases. |
-| **Day 1** | **Primary metric: PR-AUC (`average_precision_score`) over Accuracy / F1** | Positive class is imbalanced (13.93% prevalence), and missed diabetic adults (FN) carry ~4x higher clinical cost than confirmatory HbA1c tests (FP). | Single-threshold readability; PR-AUC is harder for non-technical stakeholders to interpret than accuracy and depends on class prevalence. |
-| **Day 1** | **Validation split: Stratified 80/20 holdout (`random_state=42`) + 5-fold `StratifiedKFold`** | Dataset is a cross-sectional 2015 snapshot with no date/time column or respondent ID; stratification preserves the 13.93% positive rate across splits. | Duplicate discrete feature profiles (9.54% exact-row collisions across distinct respondents) appear in both train and test at population frequency rather than being deduplicated. |
-| **Day 2** | **Strong baseline: Default `LogisticRegression` on 4 clinical columns (`GenHlth`, `HighBP`, `BMI`, `Age`)** | Fastest sensible multivariate baseline a clinician would build, providing an honest bar (`0.3705` test / `0.3823` CV PR-AUC) that already covers 74.4% of the gap from trivial to target. | Underfits non-linear risk interactions and ignores 17 secondary lifestyle/comorbidity indicators. |
-| **Day 2** | **First real model: Untuned `HistGradientBoostingClassifier` inside a `Pipeline` on all 21 features** | Native handling of non-linear interactions across 202,944 training rows with fast histogram binning and zero manual scaling assumptions; beat strong baseline by `+0.0528` test PR-AUC (>3x CV noise spread). | Direct linear coefficient interpretability of Logistic Regression; saved hyperparameter tuning strictly for Day 4. |
-| **Day 2** | **Day 3 lever choice: Pull Feature Engineering first, skip Hyperparameter Tuning** | Hierarchy of effort prioritizes domain features over tuning, and Day 2 showed non-linear interactions added `+0.0528` over the linear baseline. | Immediate small tuning gains deferred by one day so feature signal could be measured cleanly without confounding settings. |
-| **Day 3** | **Discard all 8 engineered features (`cardiometabolic_count`, `metabolic_syndrome_proxy`, `lifestyle_risk_score`, `bmi_per_genhlth`, `bmi_rel_age_median`, `bmi_x_age`, `highbp_x_genhlth`, `total_unhealthy_days`)** | Every individual delta (`-0.00039` to `+0.00035` CV PR-AUC) and the combined top-3 (`+0.00021`) fell far below Day 2's split-to-split noise spread (`0.01718`). | Slightly richer domain-named columns; gained a cleaner, leak-free pipeline with zero unvalidated feature bloat. |
-| **Day 3 (Part F)** | **Re-scope to 19 intake-safe features (drop `Income` and `Education`) + risk-score ranking** | Stakeholder requirement change: walk-in triage nurses cannot reliably ask socioeconomic fields at intake and need ranked probabilities for limited daily HbA1c kits. Dropping them cost only `-0.00142` CV PR-AUC (12x smaller than noise). | Socioeconomic risk signal (`-0.00142` CV / `-0.00363` test PR-AUC) in exchange for privacy-safe, friction-free clinic deployment. |
-| **Day 4** | **Budgeted `RandomizedSearchCV` (15 configs, 3-fold inner CV) over 6 hyperparameters** | Searches continuous/wide ranges of 6 parameters at the same cost as a tiny 3-parameter grid while enforcing a hard pre-committed stop budget. | Exhaustive grid combinations and >15 trials; accepted `+0.00104` CV gain as proof the task is data-limited rather than hyperparameter-limited. |
-| **Day 4** | **Final model selection: Tuned 19-col `HistGradientBoostingClassifier` over `LogisticRegression` and Untuned HGB** | Highest Test PR-AUC (`0.4215`), ROC-AUC (`0.8255`), and lowest Brier score among compared candidates (`0.0977`), supporting Day 3 Part F probability ranking (`Top-25%` screening captures 64.9% of cases; `Recall@0.25 = 0.5715`). | Simpler linear interpretability (`LR-19` lost `-0.0290` PR-AUC); accepted that Tuned vs Untuned HGB improvement (`+0.0018` test) is inside CV noise (`0.0192`). |
-| **Day 4** | **Clinical referral operating threshold: `prob >= 0.25` (plus 3-tier triage: High/Moderate/Low)** | Matches Day 1 cost asymmetry (FN ~4x worse than FP confirmatory HbA1c test) and concentrates referrals on elevated-risk slices without missing asymptomatic cases. | Higher false-positive rate in `GenHlth = 4–5` patients (`~40–41%` error @0.25) in exchange for higher sensitivity in screening triage. |
+## Decision 2 — Dataset replacement and re-scope
+- **Decision:** replace the CDC BRFSS dataset with the supplied Pima Indians Diabetes dataset.
+- **Provenance:** original owner NIDDK; donor Vincent Sigillito (Johns Hopkins Applied Physics Laboratory); UCI records receipt 9 May 1990 (not a verified field-collection date). The cohort is women aged 21+ of Pima Indian heritage living near Phoenix.
+- **Alternative rejected:** keeping the prior 19-field clinic-intake schema or fabricating 11 extra fields.
+- **Trade-off:** former 19-feature model and CDC-specific interpretations do not survive. Re-scope to eight observed predictors.
+
+## Decision 3 — Missing values and feature engineering
+- **Decision:** treat zero values in Glucose, BloodPressure, SkinThickness, Insulin and BMI as missing; median-impute inside the pipeline.
+- **Alternative rejected:** treating zeros as valid measurements or imputing globally before split.
+- **Feature experiments:** six candidates across ratios, interactions and domain knowledge tested individually in five-fold CV. Two tiny positive gains were inconclusive relative to noise; remaining candidates were discarded. No engineered feature retained.
+
+## Decision 4 — Final model and tuning
+- **Decision:** tuned four-feature Logistic Regression using Glucose, BMI, Age and Pregnancies.
+- **Reason:** highest training-only CV PR-AUC among candidates; simpler to explain and maintain.
+- **Alternatives rejected:** full-feature Logistic Regression, Random Forest, Extra Trees, XGBoost and HistGradientBoosting; all had lower CV PR-AUC.
+- **Budget:** 20 RandomizedSearchCV configurations, five-fold CV, seed 42. Best CV PR-AUC 0.76367 vs untuned 0.76241; gain +0.00126.
+- **Trade-off:** gain is much smaller than Day 2 CV std 0.05432; no robust tuning breakthrough claimed.
+
+## Day 4 error analysis
+The highest-error substantial slice was SkinThickness >= 36: 14/30 errors (46.7%). SkinThickness <= 20 had 3/22 errors (13.6%), a 3.42x difference. The 36+ group had 115 training/validation records and positive rate 49.6%; it was not absent. This is an observed association, not a causal claim.
+
+## Day 5 retrospective
+The largest time cost was rebuilding and validating the pipeline for the replacement dataset. The most consequential decision was re-scoping from 19 previous intake fields to the eight Pima predictors. Phase 3 should obtain a larger representative dataset and validate calibration/subgroup performance before any real-world use.
